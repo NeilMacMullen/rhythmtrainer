@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "node --test rhythm.test.js"
+  },
+  "dependencies": {
+    "vexflow": "5.12.0"
+  }
+}

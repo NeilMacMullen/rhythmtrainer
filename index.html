@@ -29,11 +29,6 @@
     .paper-heading p { margin: 0; color: #79827b; font: 11px sans-serif; letter-spacing: .08em; text-transform: uppercase; }
     .score-scroll { overflow-x: auto; }
     svg { display: block; width: 100%; min-width: 900px; height: auto; }
-    .staff { stroke: #8e9690; stroke-width: .8; }
-    .notation { stroke: #252a29; }
-    .beam { fill: #252a29; stroke: none; }
-    .bar-number { fill: #86928a; font: 11px sans-serif; }
-    .time-signature { fill: #252a29; font: bold 24px Georgia, serif; text-anchor: middle; }
     .footnote { margin: 0; color: #78827b; font: 12px sans-serif; line-height: 1.5; }
     @media (max-width: 600px) {
       header { padding: 28px 18px 22px; }
@@ -78,89 +73,18 @@
         <p>32 bars · 4/4 time · sixteenth-note subdivisions</p>
       </div>
       <div class="score-scroll">
-        <svg id="score" viewBox="0 0 1120 1150" role="img" aria-labelledby="score-title score-description">
-          <desc id="score-description">32 bars of rhythms in 4/4, using notes and rests with sixteenth-note subdivisions. Cross noteheads represent muted notes; ties join notes into one sustained sound.</desc>
-        </svg>
+        <div id="score" role="img" aria-label="Your practice sheet: 32 bars of rhythms in 4/4, using notes and rests with sixteenth-note subdivisions. Cross noteheads represent muted notes; ties join notes into one sustained sound."></div>
       </div>
       <p class="footnote">Cross noteheads represent muted notes. Hold tied notes for their combined duration without striking again. Scroll sideways to see the full sheet on smaller screens.</p>
     </section>
   </main>
+  <script src="vendor/vexflow/vexflow-bravura.js"></script>
   <script>
-    const svgNS = 'http://www.w3.org/2000/svg';
     const score = document.getElementById('score');
     const difficulty = document.getElementById('difficulty');
     const difficultyValue = document.getElementById('difficulty-value');
     let randomValues;
     let holdValues;
-
-    function element(name, attributes, parent = score) {
-      const node = document.createElementNS(svgNS, name);
-      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-      parent.appendChild(node);
-      return node;
-    }
-
-    function text(x, y, value, className) {
-      const node = element('text', { x, y, class: className });
-      node.textContent = value;
-    }
-
-    function note(x, y, duration) {
-      const stem = duration === 16 ? '' : ` M ${x + 4} ${y} V ${y - 40}`;
-      element('path', { d: `M ${x - 4} ${y - 4} l 8 8 m -8 0 l 8 -8${stem}`, class: 'notation', fill: 'none', 'stroke-width': 1.5 });
-      if (duration >= 8) element('ellipse', { cx: x, cy: y, rx: 7, ry: 6, class: 'notation', fill: 'none', 'stroke-width': 1.5 });
-      if (duration === 3) element('circle', { cx: x + 8, cy: y - 2, r: 1.5, fill: '#252a29' });
-    }
-
-    function rest(x, y, duration) {
-      if (duration >= 8) {
-        element('rect', { x: x - 5, y: duration === 16 ? y - 10 : y - 5, width: 10, height: 5, fill: '#252a29' });
-        return;
-      }
-      if (duration === 4) {
-        element('path', {
-          d: `M ${x - 2} ${y - 14} l 7 8 -6 6 6 7 -5 7 c 0 -4 -4 -4 -5 -1`,
-          class: 'notation', fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-        });
-        return;
-      }
-      const secondHook = duration === 1
-        ? ` M ${x} ${y + 1} C ${x - 3} ${y + 4}, ${x - 7} ${y + 4}, ${x - 7} ${y} C ${x - 7} ${y - 3}, ${x - 3} ${y - 3}, ${x - 3} ${y}`
-        : '';
-      element('path', {
-        d: `M ${x - 4} ${y + 13} L ${x + 4} ${y - 11} M ${x + 3} ${y - 9} C ${x} ${y - 6}, ${x - 4} ${y - 6}, ${x - 4} ${y - 10} C ${x - 4} ${y - 13}, ${x} ${y - 13}, ${x} ${y - 10}${secondHook}`,
-        class: 'notation', fill: 'none', 'stroke-width': 1.5, 'stroke-linecap': 'round'
-      });
-    }
-
-    function beamGroup(group, y) {
-      const notes = group.filter(symbol => symbol.hit);
-      if (notes.length === 0) return;
-      if (notes.length === 1) {
-        const x = notes[0].x + 4;
-        const offsets = notes[0].duration === 1 ? [0, 7] : [0];
-        for (const offset of offsets) {
-          element('path', { d: `M ${x} ${y - 40 + offset} c 3 5, 10 7, 7 15 c 1 -6, -4 -7, -7 -9 z`, class: 'beam' });
-        }
-      } else {
-        element('rect', { x: notes[0].x + 4, y: y - 40, width: notes[notes.length - 1].x - notes[0].x, height: 3, class: 'beam' });
-        for (let i = 0; i < group.length; i++) {
-          if (group[i].duration !== 1 || (i > 0 && group[i - 1].duration === 1)) continue;
-          let end = i;
-          while (end + 1 < group.length && group[end + 1].duration === 1) end++;
-          const sixteenths = group.slice(i, end + 1).filter(symbol => symbol.hit);
-          if (sixteenths.length > 1) {
-            const first = sixteenths[0];
-            const last = sixteenths[sixteenths.length - 1];
-            element('rect', { x: first.x + 4, y: y - 33, width: last.x - first.x, height: 3, class: 'beam' });
-          } else if (sixteenths.length === 1) {
-            const x = sixteenths[0].x + 4;
-            const direction = sixteenths[0] === notes[notes.length - 1] ? -1 : 1;
-            element('rect', { x: direction < 0 ? x - 6 : x, y: y - 33, width: 6, height: 3, class: 'beam' });
-          }
-        }
-      }
-    }
 
     // Keep every generated attack; selected gaps are held rather than rested.
     function makeEvents(hits, holds) {
@@ -204,65 +128,85 @@
       return symbols;
     }
 
-    function renderBar(left, noteY, symbols) {
-      let group = [];
-      let previous;
-      function finishGroup() {
-        if (group.length) beamGroup(group, noteY);
-        group = [];
+    function makeStaveNotes(symbols) {
+      const durations = { 1: '16', 2: '8', 3: '8d', 4: '4', 8: '2', 16: '1' };
+      return symbols.map(symbol => {
+        const note = new VexFlow.StaveNote({
+          keys: [symbol.hit ? 'b/4/m' : 'b/4'],
+          duration: durations[symbol.duration] + (symbol.hit ? '' : 'r'),
+          stemDirection: VexFlow.Stem.UP
+        });
+        if (symbol.duration === 3) VexFlow.Dot.buildAndAttach([note]);
+        return note;
+      });
+    }
+
+    function makeBeams(symbols, notes) {
+      const beams = [];
+      for (let beat = 0; beat < 4; beat++) {
+        const group = notes.filter((note, index) => Math.floor(symbols[index].start / 4) === beat);
+        while (group.length && group[0].isRest()) group.shift();
+        while (group.length && group[group.length - 1].isRest()) group.pop();
+        if (group.filter(note => !note.isRest()).length < 2) continue;
+        beams.push(...VexFlow.Beam.generateBeams(group, {
+          groups: [new VexFlow.Fraction(1, 4)],
+          beamRests: true,
+          beamMiddleOnly: true,
+          stemDirection: VexFlow.Stem.UP
+        }));
       }
-      for (const symbol of symbols) {
-        const x = left + 10 + symbol.start * 14 + Math.floor(symbol.start / 4) * 4;
-        if (group.length && Math.floor(group[0].start / 4) !== Math.floor(symbol.start / 4)) finishGroup();
-        if (symbol.hit) {
-          note(x, noteY, symbol.duration);
-          if (symbol.tieFromPrevious) {
-            element('path', { d: `M ${previous.x + 5} ${noteY + 8} Q ${(previous.x + x) / 2} ${noteY + 19} ${x - 5} ${noteY + 8}`, class: 'notation', fill: 'none', 'stroke-width': 1.3 });
-          }
-        } else {
-          rest(x, noteY, symbol.duration);
+      return beams;
+    }
+
+    function renderBar(context, stave, symbols) {
+      const notes = makeStaveNotes(symbols);
+      const voice = new VexFlow.Voice({ numBeats: 4, beatValue: 4 }).addTickables(notes);
+      const beams = makeBeams(symbols, notes);
+      new VexFlow.Formatter().joinVoices([voice]).formatToStave([voice], stave);
+      voice.draw(context, stave);
+      beams.forEach(beam => beam.setContext(context).draw());
+      symbols.forEach((symbol, index) => {
+        if (symbol.tieFromPrevious) {
+          new VexFlow.StaveTie({
+            firstNote: notes[index - 1], lastNote: notes[index],
+            firstIndexes: [0], lastIndexes: [0]
+          }).setContext(context).draw();
         }
-        if (symbol.duration <= 3) group.push({ ...symbol, x });
-        else finishGroup();
-        previous = { ...symbol, x };
-      }
-      finishGroup();
+      });
     }
 
     function render() {
       const level = Number(difficulty.value) / 100;
       difficultyValue.value = `${difficulty.value}%`;
-      score.querySelectorAll(':not(desc)').forEach(node => node.remove());
+      score.replaceChildren();
+      const renderer = new VexFlow.Renderer(score, VexFlow.Renderer.Backends.SVG);
+      renderer.resize(1120, 1150);
+      score.style.width = '';
+      const svg = score.querySelector('svg');
+      svg.style.width = '100%';
+      svg.style.height = 'auto';
+      const context = renderer.getContext();
 
       for (let row = 0; row < 8; row++) {
-        const top = 62 + row * 140;
-        const noteY = top + 20;
-        for (let line = 0; line < 5; line++) {
-          element('line', { x1: 48, y1: top + line * 10, x2: 1088, y2: top + line * 10, class: 'staff' });
-        }
-        for (const x of [54, 60]) {
-          element('line', { x1: x, y1: top + 8, x2: x, y2: top + 32, class: 'notation', 'stroke-width': 3 });
-        }
-        text(30, top - 13, String(row * 4 + 1), 'bar-number');
-        if (row === 0) {
-          text(74, top + 19, '4', 'time-signature');
-          text(74, top + 39, '4', 'time-signature');
-        }
+        const top = 15 + row * 140;
+        context.setFont('sans-serif', 11).setFillStyle('#86928a');
+        context.fillText(String(row * 4 + 1), 30, top + 28);
+        context.setFillStyle('#252a29').setStrokeStyle('#252a29');
         for (let bar = 0; bar < 4; bar++) {
           const barIndex = row * 4 + bar;
-          const left = 88 + bar * 250;
-          element('line', { x1: left, y1: top, x2: left, y2: top + 40, class: 'notation', 'stroke-width': 1 });
+          const left = bar === 0 ? 48 : 338 + (bar - 1) * 250;
+          const stave = new VexFlow.Stave(left, top, bar === 0 ? 290 : 250);
+          if (bar === 0) stave.addClef('percussion');
+          if (barIndex === 0) stave.addTimeSignature('4/4');
+          if (barIndex === 31) stave.setEndBarType(VexFlow.Barline.type.END);
+          stave.setContext(context).draw();
           const hits = randomValues[barIndex].map((value, slot) => {
             const position = slot % 4;
             const chance = position === 0 ? 0.9 - level * 0.35 : position === 2 ? 0.3 + level * 0.35 : 0.1 + level * 0.62;
             return value < chance;
           });
           if (!hits.some(Boolean)) hits[0] = true;
-          renderBar(left, noteY, notate(makeEvents(hits, holdValues[barIndex])));
-        }
-        element('line', { x1: 1088, y1: top, x2: 1088, y2: top + 40, class: 'notation', 'stroke-width': 1 });
-        if (row === 7) {
-          element('line', { x1: 1093, y1: top, x2: 1093, y2: top + 40, class: 'notation', 'stroke-width': 3 });
+          renderBar(context, stave, notate(makeEvents(hits, holdValues[barIndex])));
         }
       }
     }
