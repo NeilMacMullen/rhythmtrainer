@@ -53,22 +53,82 @@ test('mixed eighth and sixteenth notes have the correct beams and flags', () => 
   context.element = (name, attributes) => drawn.push({ name, ...attributes });
   try {
     context.beamGroup([
-      { x: 10, duration: 2 },
-      { x: 38, duration: 1 },
-      { x: 52, duration: 1 }
+      { x: 10, duration: 2, hit: true },
+      { x: 38, duration: 1, hit: true },
+      { x: 52, duration: 1, hit: true }
     ], 100);
     assert.deepEqual(plain(drawn), [
       { name: 'rect', x: 14, y: 60, width: 42, height: 3, class: 'beam' },
       { name: 'rect', x: 42, y: 67, width: 14, height: 3, class: 'beam' }
     ]);
     drawn.length = 0;
-    context.beamGroup([{ x: 10, duration: 1 }, { x: 24, duration: 2 }], 100);
+    context.beamGroup([{ x: 10, duration: 1, hit: true }, { x: 24, duration: 2, hit: true }], 100);
     assert.equal(drawn[1].width, 6);
     drawn.length = 0;
-    context.beamGroup([{ x: 10, duration: 2 }], 100);
+    context.beamGroup([{ x: 10, duration: 2, hit: true }], 100);
     assert.equal(drawn.length, 1);
-    context.beamGroup([{ x: 10, duration: 1 }], 100);
+    context.beamGroup([{ x: 10, duration: 1, hit: true }], 100);
     assert.equal(drawn.length, 3);
+  } finally {
+    context.element = original;
+  }
+});
+
+test('beams span sixteenth rests within each beat, but never cross beats', () => {
+  const drawn = [];
+  const original = context.element;
+  context.element = (name, attributes) => drawn.push({ name, ...attributes });
+  try {
+    const hits = [true, true, false, true, true, false, false, true];
+    context.renderBar(0, 100, hits.map((hit, start) => ({
+      start, duration: 1, hit, tieFromPrevious: false
+    })));
+    assert.deepEqual(plain(drawn.filter(item => item.name === 'rect' && item.class === 'beam')), [
+      { name: 'rect', x: 14, y: 60, width: 42, height: 3, class: 'beam' },
+      { name: 'rect', x: 14, y: 67, width: 42, height: 3, class: 'beam' },
+      { name: 'rect', x: 74, y: 60, width: 42, height: 3, class: 'beam' },
+      { name: 'rect', x: 74, y: 67, width: 42, height: 3, class: 'beam' }
+    ]);
+  } finally {
+    context.element = original;
+  }
+});
+
+test('beams end at notes and isolated notes retain their flags', () => {
+  const drawn = [];
+  const original = context.element;
+  context.element = (name, attributes) => drawn.push({ name, ...attributes });
+  try {
+    const hits = [false, true, true, false, false, true, false, false];
+    context.renderBar(0, 100, hits.map((hit, start) => ({
+      start, duration: 1, hit, tieFromPrevious: false
+    })));
+    const beams = drawn.filter(item => item.class === 'beam');
+    assert.deepEqual(plain(beams.filter(item => item.name === 'rect')), [
+      { name: 'rect', x: 28, y: 60, width: 14, height: 3, class: 'beam' },
+      { name: 'rect', x: 28, y: 67, width: 14, height: 3, class: 'beam' }
+    ]);
+    assert.equal(beams.filter(item => item.name === 'path').length, 2);
+  } finally {
+    context.element = original;
+  }
+});
+
+test('secondary beams do not extend across longer rests or eighth notes', () => {
+  const drawn = [];
+  const original = context.element;
+  context.element = (name, attributes) => drawn.push({ name, ...attributes });
+  try {
+    context.beamGroup([
+      { x: 10, duration: 1, hit: true },
+      { x: 24, duration: 2, hit: false },
+      { x: 52, duration: 1, hit: true }
+    ], 100);
+    assert.deepEqual(plain(drawn), [
+      { name: 'rect', x: 14, y: 60, width: 42, height: 3, class: 'beam' },
+      { name: 'rect', x: 14, y: 67, width: 6, height: 3, class: 'beam' },
+      { name: 'rect', x: 50, y: 67, width: 6, height: 3, class: 'beam' }
+    ]);
   } finally {
     context.element = original;
   }
