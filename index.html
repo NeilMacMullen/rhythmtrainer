@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2ea">
+  <title>Rhythm Trainer</title>
+  <style>
+    :root { color-scheme: light; font-family: Georgia, serif; color: #252a29; background: #e9e7df; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { max-width: 1200px; margin: auto; padding: 38px 28px 24px; }
+    .eyebrow { color: #5c766c; font: bold 11px sans-serif; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 8px 0; font-size: clamp(32px, 5vw, 48px); font-weight: normal; }
+    .intro { margin: 0; color: #5d6864; line-height: 1.5; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 20px 34px; margin-top: 25px; }
+    .difficulty { flex: 1 1 260px; max-width: 400px; }
+    .control-heading { display: flex; justify-content: space-between; gap: 20px; font: bold 13px sans-serif; }
+    output { color: #517567; }
+    input[type="range"] { width: 100%; margin: 12px 0 2px; accent-color: #527a69; cursor: pointer; }
+    .range-labels { display: flex; justify-content: space-between; color: #728078; font: 11px sans-serif; }
+    button { border: 0; border-radius: 4px; background: #355f50; color: white; padding: 13px 20px; font: bold 13px sans-serif; cursor: pointer; }
+    button:hover { background: #25493d; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #cb9551; outline-offset: 3px; }
+    main { padding: 0 28px 48px; }
+    .paper { max-width: 1200px; margin: auto; background: #fffefb; box-shadow: 0 8px 28px #343d3020; padding: 32px 38px 40px; }
+    .paper-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; border-bottom: 1px solid #e6e5df; padding-bottom: 14px; }
+    .paper-heading h2 { margin: 0; font-size: 19px; font-weight: normal; }
+    .paper-heading p { margin: 0; color: #79827b; font: 11px sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+    .score-scroll { overflow-x: auto; }
+    svg { display: block; width: 100%; min-width: 900px; height: auto; }
+    .staff { stroke: #8e9690; stroke-width: .8; }
+    .notation { stroke: #252a29; }
+    .beam { fill: #252a29; stroke: none; }
+    .bar-number { fill: #86928a; font: 11px sans-serif; }
+    .time-signature { fill: #252a29; font: bold 24px Georgia, serif; text-anchor: middle; }
+    .footnote { margin: 0; color: #78827b; font: 12px sans-serif; line-height: 1.5; }
+    @media (max-width: 600px) {
+      header { padding: 28px 18px 22px; }
+      main { padding: 0 12px 30px; }
+      .paper { padding: 24px 18px; }
+      .paper-heading { align-items: start; flex-direction: column; gap: 4px; }
+    }
+    @media print {
+      :root { background: white; }
+      header { padding: 0 0 12px; }
+      h1 { font-size: 26px; }
+      .eyebrow, .intro, .controls, .footnote { display: none; }
+      main { padding: 0; }
+      .paper { padding: 0; box-shadow: none; }
+      svg { min-width: 0; }
+      .score-scroll { overflow: visible; }
+      @page { margin: 10mm; size: portrait; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">A little practice, every day</div>
+    <h1>Rhythm Trainer</h1>
+    <p class="intro">Make a fresh page of rhythms and find your groove.</p>
+    <div class="controls">
+      <div class="difficulty">
+        <div class="control-heading">
+          <label for="difficulty">Syncopation</label>
+          <output id="difficulty-value" for="difficulty">35%</output>
+        </div>
+        <input id="difficulty" type="range" min="0" max="100" value="35">
+        <div class="range-labels"><span>Steady</span><span>More challenging</span></div>
+      </div>
+      <button id="generate" type="button">Generate new rhythms</button>
+    </div>
+  </header>
+  <main>
+    <section class="paper" aria-labelledby="score-title">
+      <div class="paper-heading">
+        <h2 id="score-title">Your practice sheet</h2>
+        <p>32 bars · 4/4 time · sixteenth notes</p>
+      </div>
+      <div class="score-scroll">
+        <svg id="score" viewBox="0 0 1120 1150" role="img" aria-labelledby="score-title score-description">
+          <desc id="score-description">32 bars of sixteenth notes and rests. Cross noteheads represent muted notes.</desc>
+        </svg>
+      </div>
+      <p class="footnote">Each cross is a muted sixteenth note. Rests are also sixteenth notes. Scroll sideways to see the full sheet on smaller screens.</p>
+    </section>
+  </main>
+  <script>
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const score = document.getElementById('score');
+    const difficulty = document.getElementById('difficulty');
+    const difficultyValue = document.getElementById('difficulty-value');
+    let randomValues;
+
+    function element(name, attributes, parent = score) {
+      const node = document.createElementNS(svgNS, name);
+      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+      parent.appendChild(node);
+      return node;
+    }
+
+    function text(x, y, value, className) {
+      const node = element('text', { x, y, class: className });
+      node.textContent = value;
+    }
+
+    function note(x, y) {
+      element('path', { d: `M ${x - 4} ${y - 4} l 8 8 m -8 0 l 8 -8 M ${x + 4} ${y} V ${y - 40}`, class: 'notation', fill: 'none', 'stroke-width': 1.5 });
+    }
+
+    function rest(x, y) {
+      element('path', {
+        d: `M ${x - 4} ${y + 13} L ${x + 4} ${y - 11} M ${x + 3} ${y - 9} C ${x} ${y - 6}, ${x - 4} ${y - 6}, ${x - 4} ${y - 10} C ${x - 4} ${y - 13}, ${x} ${y - 13}, ${x} ${y - 10} M ${x} ${y + 1} C ${x - 3} ${y + 4}, ${x - 7} ${y + 4}, ${x - 7} ${y} C ${x - 7} ${y - 3}, ${x - 3} ${y - 3}, ${x - 3} ${y}`,
+        class: 'notation', fill: 'none', 'stroke-width': 1.5, 'stroke-linecap': 'round'
+      });
+    }
+
+    function beamGroup(xs, y) {
+      if (xs.length === 1) {
+        const x = xs[0] + 4;
+        for (const offset of [0, 7]) {
+          element('path', { d: `M ${x} ${y - 40 + offset} c 3 5, 10 7, 7 15 c 1 -6, -4 -7, -7 -9 z`, class: 'beam' });
+        }
+      } else {
+        for (const offset of [0, 7]) {
+          element('rect', { x: xs[0] + 4, y: y - 40 + offset, width: xs[xs.length - 1] - xs[0], height: 3, class: 'beam' });
+        }
+      }
+    }
+
+    function render() {
+      const level = Number(difficulty.value) / 100;
+      difficultyValue.value = `${difficulty.value}%`;
+      score.querySelectorAll(':not(desc)').forEach(node => node.remove());
+
+      for (let row = 0; row < 8; row++) {
+        const top = 62 + row * 140;
+        const noteY = top + 20;
+        for (let line = 0; line < 5; line++) {
+          element('line', { x1: 48, y1: top + line * 10, x2: 1088, y2: top + line * 10, class: 'staff' });
+        }
+        for (const x of [54, 60]) {
+          element('line', { x1: x, y1: top + 8, x2: x, y2: top + 32, class: 'notation', 'stroke-width': 3 });
+        }
+        text(30, top - 13, String(row * 4 + 1), 'bar-number');
+        if (row === 0) {
+          text(74, top + 19, '4', 'time-signature');
+          text(74, top + 39, '4', 'time-signature');
+        }
+        for (let bar = 0; bar < 4; bar++) {
+          const barIndex = row * 4 + bar;
+          const left = 88 + bar * 250;
+          element('line', { x1: left, y1: top, x2: left, y2: top + 40, class: 'notation', 'stroke-width': 1 });
+          const hits = randomValues[barIndex].map((value, slot) => {
+            const position = slot % 4;
+            const chance = position === 0 ? 0.9 - level * 0.35 : position === 2 ? 0.3 + level * 0.35 : 0.1 + level * 0.62;
+            return value < chance;
+          });
+          if (!hits.some(Boolean)) hits[0] = true;
+          for (let beat = 0; beat < 4; beat++) {
+            let group = [];
+            for (let slot = 0; slot < 4; slot++) {
+              const x = left + 10 + beat * 60 + slot * 14;
+              if (hits[beat * 4 + slot]) {
+                note(x, noteY);
+                group.push(x);
+              } else {
+                if (group.length) beamGroup(group, noteY);
+                group = [];
+                rest(x, noteY);
+              }
+            }
+            if (group.length) beamGroup(group, noteY);
+          }
+        }
+        element('line', { x1: 1088, y1: top, x2: 1088, y2: top + 40, class: 'notation', 'stroke-width': 1 });
+        if (row === 7) {
+          element('line', { x1: 1093, y1: top, x2: 1093, y2: top + 40, class: 'notation', 'stroke-width': 3 });
+        }
+      }
+    }
+
+    function generate() {
+      randomValues = Array.from({ length: 32 }, () => Array.from({ length: 16 }, () => Math.random()));
+      render();
+    }
+
+    difficulty.addEventListener('input', render);
+    document.getElementById('generate').addEventListener('click', generate);
+    generate();
+  </script>
+</body>
+</html>
