@@ -2,16 +2,25 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
+const VexFlow = require('./vendor/vexflow/vexflow-bravura.js');
 
-const script = readFileSync('index.html', 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
-const score = { appendChild() {}, querySelectorAll: () => [] };
+VexFlow.Element.setTextMeasurementCanvas({
+  getContext: () => ({
+    measureText: text => ({ width: text.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 })
+  })
+});
+
+const script = readFileSync('index.html', 'utf8')
+  .match(/<script>([\s\S]*?)<\/script>/)[1]
+  .replace(/\n    generate\(\);\s*$/, '');
 const controls = {
-  score,
+  score: {},
   difficulty: { value: '35', addEventListener() {} },
   'difficulty-value': {},
   generate: { addEventListener() {} }
 };
 const context = vm.createContext({
+  VexFlow,
   document: {
     getElementById: id => controls[id],
     createElementNS: () => ({ setAttribute() {} })
@@ -47,91 +56,64 @@ test('rests are combined and dotted eighths are used on beats', () => {
   ]);
 });
 
-test('mixed eighth and sixteenth notes have the correct beams and flags', () => {
-  const drawn = [];
-  const original = context.element;
-  context.element = (name, attributes) => drawn.push({ name, ...attributes });
-  try {
-    context.beamGroup([
-      { x: 10, duration: 2, hit: true },
-      { x: 38, duration: 1, hit: true },
-      { x: 52, duration: 1, hit: true }
-    ], 100);
-    assert.deepEqual(plain(drawn), [
-      { name: 'rect', x: 14, y: 60, width: 42, height: 3, class: 'beam' },
-      { name: 'rect', x: 42, y: 67, width: 14, height: 3, class: 'beam' }
-    ]);
-    drawn.length = 0;
-    context.beamGroup([{ x: 10, duration: 1, hit: true }, { x: 24, duration: 2, hit: true }], 100);
-    assert.equal(drawn[1].width, 6);
-    drawn.length = 0;
-    context.beamGroup([{ x: 10, duration: 2, hit: true }], 100);
-    assert.equal(drawn.length, 1);
-    context.beamGroup([{ x: 10, duration: 1, hit: true }], 100);
-    assert.equal(drawn.length, 3);
-  } finally {
-    context.element = original;
+test('VexFlow notes preserve durations, rests, and dotted eighths', () => {
+  const symbols = [1, 2, 3, 4, 8, 16].map((duration, index) => ({
+    start: 0, duration, hit: index !== 1, tieFromPrevious: false
+  }));
+  const notes = context.makeStaveNotes(symbols);
+  assert.deepEqual(plain(notes.map(note => note.getTicks().value())), [1024, 2048, 3072, 4096, 8192, 16384]);
+  assert.deepEqual(plain(notes.map(note => note.isRest())), [false, true, false, false, false, false]);
+  assert.equal(VexFlow.Dot.getDots(notes[2]).length, 1);
+  assert.equal(notes[0].getKeyProps()[0].code, VexFlow.Glyphs.noteheadXBlack);
+  assert.equal(notes[4].getKeyProps()[0].code, VexFlow.Glyphs.noteheadXHalf);
+  assert.equal(notes[5].getKeyProps()[0].code, VexFlow.Glyphs.noteheadXWhole);
+});
+
+test('VexFlow beams span interior rests but stop at beat boundaries and notes', () => {
+  const symbols = [false, true, false, true, true, false, false, true].map((hit, start) => ({
+    start, duration: 1, hit, tieFromPrevious: false
+  }));
+  const notes = context.makeStaveNotes(symbols);
+  const beams = context.makeBeams(symbols, notes);
+  assert.equal(beams.length, 2);
+  assert.deepEqual(plain(beams.map(beam => beam.getNotes().map(note => notes.indexOf(note)))), [
+    [1, 2, 3], [4, 5, 6, 7]
+  ]);
+});
+
+test('isolated notes next to multiple rests keep their flags', () => {
+  for (const hits of [[true, false, false, false], [false, false, false, true], [false, true, false, false]]) {
+    const symbols = hits.map((hit, start) => ({ start, duration: 1, hit, tieFromPrevious: false }));
+    const notes = context.makeStaveNotes(symbols);
+    assert.equal(context.makeBeams(symbols, notes).length, 0);
+    assert.equal(notes.find(note => !note.isRest()).hasBeam(), false);
   }
 });
 
-test('beams span sixteenth rests within each beat, but never cross beats', () => {
-  const drawn = [];
-  const original = context.element;
-  context.element = (name, attributes) => drawn.push({ name, ...attributes });
-  try {
-    const hits = [true, true, false, true, true, false, false, true];
-    context.renderBar(0, 100, hits.map((hit, start) => ({
-      start, duration: 1, hit, tieFromPrevious: false
-    })));
-    assert.deepEqual(plain(drawn.filter(item => item.name === 'rect' && item.class === 'beam')), [
-      { name: 'rect', x: 14, y: 60, width: 42, height: 3, class: 'beam' },
-      { name: 'rect', x: 14, y: 67, width: 42, height: 3, class: 'beam' },
-      { name: 'rect', x: 74, y: 60, width: 42, height: 3, class: 'beam' },
-      { name: 'rect', x: 74, y: 67, width: 42, height: 3, class: 'beam' }
-    ]);
-  } finally {
-    context.element = original;
+test('beams do not extend into multiple rests at either end of a beat', () => {
+  for (const [hits, expected] of [
+    [[true, true, false, false], [0, 1]],
+    [[false, false, true, true], [2, 3]]
+  ]) {
+    const symbols = hits.map((hit, start) => ({ start, duration: 1, hit, tieFromPrevious: false }));
+    const notes = context.makeStaveNotes(symbols);
+    const beams = context.makeBeams(symbols, notes);
+    assert.equal(beams.length, 1);
+    assert.deepEqual(plain(beams[0].getNotes().map(note => notes.indexOf(note))), expected);
   }
 });
 
-test('beams end at notes and isolated notes retain their flags', () => {
-  const drawn = [];
-  const original = context.element;
-  context.element = (name, attributes) => drawn.push({ name, ...attributes });
-  try {
-    const hits = [false, true, true, false, false, true, false, false];
-    context.renderBar(0, 100, hits.map((hit, start) => ({
-      start, duration: 1, hit, tieFromPrevious: false
-    })));
-    const beams = drawn.filter(item => item.class === 'beam');
-    assert.deepEqual(plain(beams.filter(item => item.name === 'rect')), [
-      { name: 'rect', x: 28, y: 60, width: 14, height: 3, class: 'beam' },
-      { name: 'rect', x: 28, y: 67, width: 14, height: 3, class: 'beam' }
-    ]);
-    assert.equal(beams.filter(item => item.name === 'path').length, 2);
-  } finally {
-    context.element = original;
-  }
-});
-
-test('secondary beams do not extend across longer rests or eighth notes', () => {
-  const drawn = [];
-  const original = context.element;
-  context.element = (name, attributes) => drawn.push({ name, ...attributes });
-  try {
-    context.beamGroup([
-      { x: 10, duration: 1, hit: true },
-      { x: 24, duration: 2, hit: false },
-      { x: 52, duration: 1, hit: true }
-    ], 100);
-    assert.deepEqual(plain(drawn), [
-      { name: 'rect', x: 14, y: 60, width: 42, height: 3, class: 'beam' },
-      { name: 'rect', x: 14, y: 67, width: 6, height: 3, class: 'beam' },
-      { name: 'rect', x: 50, y: 67, width: 6, height: 3, class: 'beam' }
-    ]);
-  } finally {
-    context.element = original;
-  }
+test('mixed eighth and sixteenth notes form one beam in a beat', () => {
+  const symbols = [
+    { start: 0, duration: 2, hit: true },
+    { start: 2, duration: 1, hit: true },
+    { start: 3, duration: 1, hit: true }
+  ];
+  const notes = context.makeStaveNotes(symbols);
+  const beams = context.makeBeams(symbols, notes);
+  assert.equal(beams.length, 1);
+  assert.equal(beams[0].getBeamCount(), 2);
+  assert.deepEqual(plain(beams[0].getNotes().map(note => notes.indexOf(note))), [0, 1, 2]);
 });
 
 test('notation preserves the attacks and duration of generated bars', () => {
