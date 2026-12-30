@@ -134,24 +134,28 @@
     }
 
     function beamGroup(group, y) {
-      if (group.length === 1) {
-        const x = group[0].x + 4;
-        const offsets = group[0].duration === 1 ? [0, 7] : [0];
+      const notes = group.filter(symbol => symbol.hit);
+      if (notes.length === 0) return;
+      if (notes.length === 1) {
+        const x = notes[0].x + 4;
+        const offsets = notes[0].duration === 1 ? [0, 7] : [0];
         for (const offset of offsets) {
           element('path', { d: `M ${x} ${y - 40 + offset} c 3 5, 10 7, 7 15 c 1 -6, -4 -7, -7 -9 z`, class: 'beam' });
         }
       } else {
-        element('rect', { x: group[0].x + 4, y: y - 40, width: group[group.length - 1].x - group[0].x, height: 3, class: 'beam' });
+        element('rect', { x: notes[0].x + 4, y: y - 40, width: notes[notes.length - 1].x - notes[0].x, height: 3, class: 'beam' });
         for (let i = 0; i < group.length; i++) {
-          if (group[i].duration !== 1) continue;
-          if (i > 0 && group[i - 1].duration === 1) continue;
+          if (group[i].duration !== 1 || (i > 0 && group[i - 1].duration === 1)) continue;
           let end = i;
           while (end + 1 < group.length && group[end + 1].duration === 1) end++;
-          const x = group[i].x + 4;
-          if (end > i) {
-            element('rect', { x, y: y - 33, width: group[end].x - group[i].x, height: 3, class: 'beam' });
-          } else {
-            const direction = i === group.length - 1 ? -1 : 1;
+          const sixteenths = group.slice(i, end + 1).filter(symbol => symbol.hit);
+          if (sixteenths.length > 1) {
+            const first = sixteenths[0];
+            const last = sixteenths[sixteenths.length - 1];
+            element('rect', { x: first.x + 4, y: y - 33, width: last.x - first.x, height: 3, class: 'beam' });
+          } else if (sixteenths.length === 1) {
+            const x = sixteenths[0].x + 4;
+            const direction = sixteenths[0] === notes[notes.length - 1] ? -1 : 1;
             element('rect', { x: direction < 0 ? x - 6 : x, y: y - 33, width: 6, height: 3, class: 'beam' });
           }
         }
@@ -209,21 +213,17 @@
       }
       for (const symbol of symbols) {
         const x = left + 10 + symbol.start * 14 + Math.floor(symbol.start / 4) * 4;
+        if (group.length && Math.floor(group[0].start / 4) !== Math.floor(symbol.start / 4)) finishGroup();
         if (symbol.hit) {
           note(x, noteY, symbol.duration);
           if (symbol.tieFromPrevious) {
             element('path', { d: `M ${previous.x + 5} ${noteY + 8} Q ${(previous.x + x) / 2} ${noteY + 19} ${x - 5} ${noteY + 8}`, class: 'notation', fill: 'none', 'stroke-width': 1.3 });
           }
-          if (symbol.duration <= 3) {
-            if (group.length && Math.floor(group[0].start / 4) !== Math.floor(symbol.start / 4)) finishGroup();
-            group.push({ ...symbol, x });
-          } else {
-            finishGroup();
-          }
         } else {
-          finishGroup();
           rest(x, noteY, symbol.duration);
         }
+        if (symbol.duration <= 3) group.push({ ...symbol, x });
+        else finishGroup();
         previous = { ...symbol, x };
       }
       finishGroup();
