@@ -75,14 +75,14 @@
     <section class="paper" aria-labelledby="score-title">
       <div class="paper-heading">
         <h2 id="score-title">Your practice sheet</h2>
-        <p>32 bars · 4/4 time · sixteenth notes</p>
+        <p>32 bars · 4/4 time · sixteenth-note subdivisions</p>
       </div>
       <div class="score-scroll">
         <svg id="score" viewBox="0 0 1120 1150" role="img" aria-labelledby="score-title score-description">
-          <desc id="score-description">32 bars of sixteenth notes and rests. Cross noteheads represent muted notes.</desc>
+          <desc id="score-description">32 bars of rhythms in 4/4, using notes and rests with sixteenth-note subdivisions. Cross noteheads represent muted notes; ties join notes into one sustained sound.</desc>
         </svg>
       </div>
-      <p class="footnote">Each cross is a muted sixteenth note. Rests are also sixteenth notes. Scroll sideways to see the full sheet on smaller screens.</p>
+      <p class="footnote">Cross noteheads represent muted notes. Hold tied notes for their combined duration without striking again. Scroll sideways to see the full sheet on smaller screens.</p>
     </section>
   </main>
   <script>
@@ -91,6 +91,7 @@
     const difficulty = document.getElementById('difficulty');
     const difficultyValue = document.getElementById('difficulty-value');
     let randomValues;
+    let holdValues;
 
     function element(name, attributes, parent = score) {
       const node = document.createElementNS(svgNS, name);
@@ -104,28 +105,128 @@
       node.textContent = value;
     }
 
-    function note(x, y) {
-      element('path', { d: `M ${x - 4} ${y - 4} l 8 8 m -8 0 l 8 -8 M ${x + 4} ${y} V ${y - 40}`, class: 'notation', fill: 'none', 'stroke-width': 1.5 });
+    function note(x, y, duration) {
+      const stem = duration === 16 ? '' : ` M ${x + 4} ${y} V ${y - 40}`;
+      element('path', { d: `M ${x - 4} ${y - 4} l 8 8 m -8 0 l 8 -8${stem}`, class: 'notation', fill: 'none', 'stroke-width': 1.5 });
+      if (duration >= 8) element('ellipse', { cx: x, cy: y, rx: 7, ry: 6, class: 'notation', fill: 'none', 'stroke-width': 1.5 });
+      if (duration === 3) element('circle', { cx: x + 8, cy: y - 2, r: 1.5, fill: '#252a29' });
     }
 
-    function rest(x, y) {
+    function rest(x, y, duration) {
+      if (duration >= 8) {
+        element('rect', { x: x - 5, y: duration === 16 ? y - 10 : y - 5, width: 10, height: 5, fill: '#252a29' });
+        return;
+      }
+      if (duration === 4) {
+        element('path', {
+          d: `M ${x - 2} ${y - 14} l 7 8 -6 6 6 7 -5 7 c 0 -4 -4 -4 -5 -1`,
+          class: 'notation', fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+        });
+        return;
+      }
+      const secondHook = duration === 1
+        ? ` M ${x} ${y + 1} C ${x - 3} ${y + 4}, ${x - 7} ${y + 4}, ${x - 7} ${y} C ${x - 7} ${y - 3}, ${x - 3} ${y - 3}, ${x - 3} ${y}`
+        : '';
       element('path', {
-        d: `M ${x - 4} ${y + 13} L ${x + 4} ${y - 11} M ${x + 3} ${y - 9} C ${x} ${y - 6}, ${x - 4} ${y - 6}, ${x - 4} ${y - 10} C ${x - 4} ${y - 13}, ${x} ${y - 13}, ${x} ${y - 10} M ${x} ${y + 1} C ${x - 3} ${y + 4}, ${x - 7} ${y + 4}, ${x - 7} ${y} C ${x - 7} ${y - 3}, ${x - 3} ${y - 3}, ${x - 3} ${y}`,
+        d: `M ${x - 4} ${y + 13} L ${x + 4} ${y - 11} M ${x + 3} ${y - 9} C ${x} ${y - 6}, ${x - 4} ${y - 6}, ${x - 4} ${y - 10} C ${x - 4} ${y - 13}, ${x} ${y - 13}, ${x} ${y - 10}${secondHook}`,
         class: 'notation', fill: 'none', 'stroke-width': 1.5, 'stroke-linecap': 'round'
       });
     }
 
-    function beamGroup(xs, y) {
-      if (xs.length === 1) {
-        const x = xs[0] + 4;
-        for (const offset of [0, 7]) {
+    function beamGroup(group, y) {
+      if (group.length === 1) {
+        const x = group[0].x + 4;
+        const offsets = group[0].duration === 1 ? [0, 7] : [0];
+        for (const offset of offsets) {
           element('path', { d: `M ${x} ${y - 40 + offset} c 3 5, 10 7, 7 15 c 1 -6, -4 -7, -7 -9 z`, class: 'beam' });
         }
       } else {
-        for (const offset of [0, 7]) {
-          element('rect', { x: xs[0] + 4, y: y - 40 + offset, width: xs[xs.length - 1] - xs[0], height: 3, class: 'beam' });
+        element('rect', { x: group[0].x + 4, y: y - 40, width: group[group.length - 1].x - group[0].x, height: 3, class: 'beam' });
+        for (let i = 0; i < group.length; i++) {
+          if (group[i].duration !== 1) continue;
+          if (i > 0 && group[i - 1].duration === 1) continue;
+          let end = i;
+          while (end + 1 < group.length && group[end + 1].duration === 1) end++;
+          const x = group[i].x + 4;
+          if (end > i) {
+            element('rect', { x, y: y - 33, width: group[end].x - group[i].x, height: 3, class: 'beam' });
+          } else {
+            const direction = i === group.length - 1 ? -1 : 1;
+            element('rect', { x: direction < 0 ? x - 6 : x, y: y - 33, width: 6, height: 3, class: 'beam' });
+          }
         }
       }
+    }
+
+    // Keep every generated attack; selected gaps are held rather than rested.
+    function makeEvents(hits, holds) {
+      const events = [];
+      let slot = 0;
+      while (slot < 16) {
+        const start = slot;
+        const hit = hits[slot];
+        slot++;
+        if (hit && holds[start] >= 0.5) {
+          while (slot < 16 && !hits[slot]) slot++;
+        } else if (!hit) {
+          while (slot < 16 && !hits[slot]) slot++;
+        }
+        events.push({ start, duration: slot - start, hit });
+      }
+      return events;
+    }
+
+    // Show each beat (and the middle of the bar), except for aligned longer values.
+    function notate(events) {
+      const symbols = [];
+      for (const event of events) {
+        let start = event.start;
+        let remaining = event.duration;
+        let continuation = false;
+        while (remaining > 0) {
+          let duration;
+          if (start === 0 && remaining >= 16) duration = 16;
+          else if (start % 8 === 0 && remaining >= 8) duration = 8;
+          else if (start % 4 === 0 && remaining >= 4) duration = 4;
+          else if (event.hit && start % 4 === 0 && remaining === 3) duration = 3;
+          else if (start % 2 === 0 && remaining >= 2) duration = 2;
+          else duration = 1;
+          symbols.push({ start, duration, hit: event.hit, tieFromPrevious: event.hit && continuation });
+          start += duration;
+          remaining -= duration;
+          continuation = true;
+        }
+      }
+      return symbols;
+    }
+
+    function renderBar(left, noteY, symbols) {
+      let group = [];
+      let previous;
+      function finishGroup() {
+        if (group.length) beamGroup(group, noteY);
+        group = [];
+      }
+      for (const symbol of symbols) {
+        const x = left + 10 + symbol.start * 14 + Math.floor(symbol.start / 4) * 4;
+        if (symbol.hit) {
+          note(x, noteY, symbol.duration);
+          if (symbol.tieFromPrevious) {
+            element('path', { d: `M ${previous.x + 5} ${noteY + 8} Q ${(previous.x + x) / 2} ${noteY + 19} ${x - 5} ${noteY + 8}`, class: 'notation', fill: 'none', 'stroke-width': 1.3 });
+          }
+          if (symbol.duration <= 3) {
+            if (group.length && Math.floor(group[0].start / 4) !== Math.floor(symbol.start / 4)) finishGroup();
+            group.push({ ...symbol, x });
+          } else {
+            finishGroup();
+          }
+        } else {
+          finishGroup();
+          rest(x, noteY, symbol.duration);
+        }
+        previous = { ...symbol, x };
+      }
+      finishGroup();
     }
 
     function render() {
@@ -157,21 +258,7 @@
             return value < chance;
           });
           if (!hits.some(Boolean)) hits[0] = true;
-          for (let beat = 0; beat < 4; beat++) {
-            let group = [];
-            for (let slot = 0; slot < 4; slot++) {
-              const x = left + 10 + beat * 60 + slot * 14;
-              if (hits[beat * 4 + slot]) {
-                note(x, noteY);
-                group.push(x);
-              } else {
-                if (group.length) beamGroup(group, noteY);
-                group = [];
-                rest(x, noteY);
-              }
-            }
-            if (group.length) beamGroup(group, noteY);
-          }
+          renderBar(left, noteY, notate(makeEvents(hits, holdValues[barIndex])));
         }
         element('line', { x1: 1088, y1: top, x2: 1088, y2: top + 40, class: 'notation', 'stroke-width': 1 });
         if (row === 7) {
@@ -182,6 +269,7 @@
 
     function generate() {
       randomValues = Array.from({ length: 32 }, () => Array.from({ length: 16 }, () => Math.random()));
+      holdValues = Array.from({ length: 32 }, () => Array.from({ length: 16 }, () => Math.random()));
       render();
     }
 
